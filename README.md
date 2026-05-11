@@ -1,113 +1,113 @@
-# WSL Keep Alive
+# WSL 保活方案
 
-> WSL distro auto-start on Windows boot. No terminal window required. No admin privileges needed.
+> Windows 开机自动启动 WSL，无需保持终端窗口打开，无需管理员权限。
 
-## Problem
+## 问题
 
-WSL 2 automatically terminates a distribution when the last process exits (~8 seconds after closing the last terminal). This means services like Docker, systemd user units, or AI agents running inside WSL die when you close Windows Terminal.
+WSL 2 发行版在最后一个进程退出后约 8 秒自动终止。关闭所有 Windows Terminal 窗口后，运行在 WSL 内的 Docker、systemd 服务、AI 助手等全部掉线。
 
-The common workaround — keeping a Terminal window open forever — is fragile and annoying.
+常见的应对——永远保留一个终端窗口——又丑又不可靠。
 
-## Solution
+## 方案
 
-**Three-layer keep-alive + one boot trigger:**
+**三层保活 + 一个开机触发器：**
 
 ```
-┌─ Windows layer:   vmIdleTimeout=0
-│   Prevents WSL 2 VM from deallocating when idle
+┌─ Windows 层：  vmIdleTimeout=0
+│   禁止 WSL 2 虚拟机因空闲被回收
 │
-├─ Distro layer:    systemd=true
-│   systemd runs as PID 1, never exits
+├─ 发行版层：    systemd=true
+│   systemd 作为 PID 1 永不退出
 │
-├─ User layer:      linger=yes + your background services
-│   User-level systemd services survive logouts
+├─ 用户层：      linger=yes + 你的后台服务
+│   用户级 systemd 服务不依赖登录会话
 │
-└─ Boot trigger:    Startup folder VBS script
-    Taps WSL once at logon — then everything stays alive
+└─ 开机触发器：  启动文件夹 VBS 脚本
+    登录时碰一下 WSL——之后所有机制自动保活
 ```
 
-## Quick Setup
+## 快速部署
 
-### 1. WSL global config (Windows side)
+### 1. WSL 全局配置（Windows 侧）
 
-Create or edit `%USERPROFILE%\.wslconfig`:
+创建或编辑 `%USERPROFILE%\.wslconfig`：
 
 ```ini
 [wsl2]
 vmIdleTimeout=0
 ```
 
-### 2. Distro config (inside WSL)
+### 2. 发行版配置（WSL 内部）
 
-Edit `/etc/wsl.conf`:
+编辑 `/etc/wsl.conf`：
 
 ```ini
 [boot]
 systemd=true
 ```
 
-### 3. Enable linger (inside WSL)
+### 3. 启用 linger（WSL 内部）
 
 ```bash
 loginctl enable-linger $USER
 ```
 
-### 4. Boot trigger
+### 4. 开机触发器
 
-Save this as a `.vbs` file in your Windows Startup folder:
+将以下内容存为 `.vbs` 文件，放入 Windows 启动文件夹：
 
-**Location** (paste in File Explorer address bar): `shell:startup`
+**位置**（在文件管理器地址栏输入）：`shell:startup`
 
-**Filename**: `wsl-auto-start.vbs`
+**文件名**：`wsl-auto-start.vbs`
 
 ```vbscript
 Set WshShell = CreateObject("WScript.Shell")
 WshShell.Run "wsl --distribution Ubuntu-24.04", 0, False
 ```
 
-> Replace `Ubuntu-24.04` with your distro name (`wsl -l -v` to check).
+> 将 `Ubuntu-24.04` 替换为你的发行版名称（`wsl -l -v` 查看）。
 
-That's it. Reboot and WSL will be alive in the background.
+部署完成。重启电脑后，WSL 自动在后台运行。
 
-## How it works
+## 工作原理
 
-| Component | Role |
-|-----------|------|
-| `vmIdleTimeout=0` | Keeps the WSL 2 lightweight VM from powering down |
-| `systemd=true` | systemd runs as PID 1 inside the distro — always alive |
-| `linger=yes` | User systemd services start at boot and survive logout |
-| Startup VBS | Fires once at logon, hidden window, touches WSL to wake it |
+| 组件 | 作用 |
+|------|------|
+| `vmIdleTimeout=0` | 阻止 WSL 2 轻量虚拟机因空闲被回收 |
+| `systemd=true` | systemd 作为发行版 PID 1 持续运行 |
+| `linger=yes` | 用户 systemd 服务开机自启，注销后仍存活 |
+| 启动文件夹 VBS | 开机登录时静默触发 WSL，窗口完全隐藏 |
 
-Once the distro is touched, systemd + linger keep it running indefinitely. Closing all terminal windows does nothing — the distro stays up.
+一旦发行版被唤醒，systemd + linger 会永久保持其存活。随便开关终端窗口，WSL 不受影响。
 
-## Verify
+## 验证
 
 ```bash
-# Check WSL uptime
+# 查看 WSL 启动时间
 uptime -s
 
-# Check your background service
-systemctl --user is-active your-service-name
+# 检查后台服务
+systemctl --user is-active 你的服务名
 ```
 
-## Uninstall
+## 卸载
 
-Delete the VBS file from the Startup folder:
+删除启动文件夹中的 VBS 文件：
 
 ```bash
-# From WSL:
+# 在 WSL 中执行：
 rm "/mnt/c/Users/$USER/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/wsl-auto-start.vbs"
 ```
 
-Or open `shell:startup` in File Explorer and delete it.
+或在文件管理器地址栏输入 `shell:startup`，手动删除。
 
-No registry changes. No scheduled tasks. No admin rights. Just one file.
+无注册表残留，无任务计划，无管理员权限要求。就一个文件。
 
-## Requirements
+## 环境要求
 
-- Windows 10/11 with WSL 2
-- systemd support in your distro (Ubuntu 22.04+, Debian 12+, etc.)
+- Windows 10/11 + WSL 2
+- 发行版支持 systemd（Ubuntu 22.04+、Debian 12+ 等）
 
-## License
+## 许可证
 
 MIT
